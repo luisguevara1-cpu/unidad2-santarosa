@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Unidad 2 - Santa Rosa S.A.</title>
+    <script src="https://unpkg.com/html5-qrcode"></script>
+    <style>
+        :root {
+            --br-red: #da291c; --br-blue: #002395; --light-blue: #e3f2fd; 
+            --bg-cream: #fdfcf5; --shadow: 0 4px 12px rgba(0,0,0,0.1);
+        }
+        body { font-family: 'Segoe UI', sans-serif; background-color: var(--bg-cream); margin: 0; padding: 10px; display: flex; flex-direction: column; align-items: center; }
+        .header-logo { text-align: center; margin: 15px 0; width: 100%; max-width: 500px; }
+        .logo-banner { background-color: var(--br-red); color: white; font-size: 28px; font-weight: bold; padding: 8px 30px; border-radius: 4px; display: inline-block; text-transform: uppercase; }
+        .logo-subtext { font-family: 'Georgia', serif; color: var(--br-blue); font-size: 18px; font-style: italic; margin: 5px 0; }
+        .card { background: white; padding: 25px; border-radius: 15px; box-shadow: var(--shadow); width: 100%; max-width: 450px; margin-bottom: 20px; border: 1px solid #eee; box-sizing: border-box; display: flex; flex-direction: column; position: relative; }
+        .card-header { background-color: var(--br-red); color: white; padding: 10px; border-radius: 8px 8px 0 0; margin: -25px -25px 20px -25px; text-align: center; }
+        input { width: 100%; padding: 12px; margin: 8px 0; border: 1px solid #ccc; border-radius: 8px; font-size: 16px; box-sizing: border-box; }
+        button { width: 100%; padding: 12px; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; margin-top: 10px; font-size: 15px; }
+        .btn-main { background-color: var(--br-blue); color: white; }
+        .btn-action { background-color: var(--light-blue); color: var(--br-blue); border: 1px solid var(--br-blue); }
+        .btn-back { background-color: #f1f1f1; color: #555; margin-top: 15px; border: 1px solid #ddd; }
+        .hidden { display: none; }
+        #reader { width: 100%; margin: 10px 0; border-radius: 8px; overflow: hidden; background: #000; min-height: 200px; }
+        .img-preview { width: 100%; height: 180px; object-fit: cover; border-radius: 8px; margin: 10px 0; border: 1px solid #ddd; }
+    </style>
+</head>
+<body>
+
+    <div class="header-logo">
+        <div class="logo-banner">SANTA ROSA</div>
+        <p class="logo-subtext">Azucarera Nacional S.A.</p>
+    </div>
+
+    <div id="sec-login" class="card">
+        <h3 style="text-align:center; color: var(--br-blue);">Unidad 2 - Acceso</h3>
+        <input type="text" id="user" placeholder="Usuario">
+        <input type="password" id="pass" placeholder="Contraseña">
+        <button class="btn-main" onclick="fnLogin()">Entrar a la Nube</button>
+    </div>
+
+    <div id="sec-roles" class="card hidden">
+        <button class="btn-action" onclick="fnIrInventario()">📦 Inventario (Espectador)</button>
+        <button class="btn-main" onclick="fnPedirPin()">📝 Registro (Editor)</button>
+        <button class="btn-back" onclick="location.reload()">← Salir</button>
+    </div>
+
+    <div id="sec-pin" class="card hidden">
+        <h3 style="text-align:center;">PIN de Editor</h3>
+        <input type="password" id="pin" placeholder="****" maxlength="4" style="text-align:center; font-size: 22px;">
+        <button class="btn-main" onclick="fnValidarPin()">Verificar</button>
+        <button class="btn-back" onclick="fnMostrar('sec-roles')">Volver</button>
+    </div>
+
+    <div id="sec-registro" class="card hidden">
+        <div class="card-header"><h2>Registro de Ítem</h2></div>
+        
+        <label style="font-size:12px; font-weight:bold; color:var(--br-blue);">Código de Artículo</label>
+        <div style="display:flex; gap:5px;">
+            <input type="text" id="reg-cod" placeholder="Código..." style="margin:0;">
+            <button class="btn-action" onclick="fnEscanear()" style="width:60px; margin:0;">📷</button>
+        </div>
+        
+        <div id="reader-container" class="hidden">
+            <div id="reader"></div>
+            <button class="btn-danger" onclick="fnStopScanner()" style="background:#ff5252; color:white;">Cerrar Cámara</button>
+            <p style="font-size:10px; text-align:center;">Si no abre, usa un servidor HTTPS</p>
+        </div>
+
+        <input type="text" id="reg-nom" placeholder="Nombre del Producto">
+        <input type="number" id="reg-cant" placeholder="Cantidad">
+        <input type="text" id="reg-oc" placeholder="Orden de Compra">
+        
+        <label style="font-size:11px; color:gray;">Foto del repuesto:</label>
+        <input type="file" id="reg-file" accept="image/*" capture="environment" onchange="fnPreview(event)">
+        <img id="img-pre" class="img-preview hidden">
+        
+        <button class="btn-main" onclick="fnGuardar()">💾 Guardar y Limpiar</button>
+        <button class="btn-back" onclick="fnMostrar('sec-roles')">← Volver al Menú</button>
+    </div>
+
+    <div id="sec-inventario" class="card hidden">
+        <h3>Inventario</h3>
+        <div id="lista" style="font-size:12px;"></div>
+        <button class="btn-back" onclick="fnMostrar('sec-roles')">Volver</button>
+    </div>
+
+    <script>
+        const CRED = { u: "despachoagr", p: "agricola", pin: "2446" };
+        let db = JSON.parse(localStorage.getItem('db_un2')) || [];
+        let html5QrCode;
+
+        function fnMostrar(id) {
+            document.querySelectorAll('.card').forEach(c => c.classList.add('hidden'));
+            document.getElementById(id).classList.remove('hidden');
+        }
+
+        function fnLogin() {
+            if(document.getElementById('user').value === CRED.u && document.getElementById('pass').value === CRED.p) fnMostrar('sec-roles');
+            else alert("Error de acceso");
+        }
+
+        function fnPedirPin() { fnMostrar('sec-pin'); }
+
+        function fnValidarPin() {
+            if(document.getElementById('pin').value === CRED.pin) fnMostrar('sec-registro');
+            else alert("PIN Incorrecto");
+        }
+
+        function fnPreview(e) {
+            const r = new FileReader();
+            r.onload = () => { const i = document.getElementById('img-pre'); i.src = r.result; i.classList.remove('hidden'); }
+            r.readAsDataURL(e.target.files[0]);
+        }
+
+        // --- LÓGICA DEL ESCÁNER CORREGIDA ---
+        async function fnEscanear() {
+            // Verificar si estamos en una conexión segura
+            if (location.protocol !== 'https:' && location.hostname !== 'localhost') {
+                alert("⚠️ Error de Seguridad: El escáner requiere una conexión segura (HTTPS). Por favor, sube el archivo a un servidor o usa la versión en la nube.");
+            }
+
+            const container = document.getElementById('reader-container');
+            container.classList.remove('hidden');
+            
+            html5QrCode = new Html5Qrcode("reader");
+            const config = { fps: 10, qrbox: { width: 250, height: 150 } };
+
+            try {
+                await html5QrCode.start(
+                    { facingMode: "environment" }, 
+                    config,
+                    (decodedText) => {
+                        document.getElementById('reg-cod').value = decodedText;
+                        fnStopScanner();
+                    }
+                );
+            } catch (err) {
+                console.error(err);
+                alert("No se pudo iniciar la cámara. Revisa los permisos del navegador o usa HTTPS.");
+                container.classList.add('hidden');
+            }
+        }
+
+        function fnStopScanner() {
+            if (html5QrCode) {
+                html5QrCode.stop().then(() => {
+                    document.getElementById('reader-container').classList.add('hidden');
+                });
+            }
+        }
+
+        function fnGuardar() {
+            const nom = document.getElementById('reg-nom').value;
+            if(!nom) return alert("Nombre obligatorio");
+            
+            const item = {
+                id: Date.now(),
+                n: nom,
+                c: document.getElementById('reg-cod').value,
+                q: document.getElementById('reg-cant').value,
+                oc: document.getElementById('reg-oc').value,
+                f: document.getElementById('img-pre').src,
+                date: new Date().toLocaleString()
+            };
+
+            db.push(item);
+            localStorage.setItem('db_un2', JSON.stringify(db));
+            alert("✅ Guardado");
+            
+            // Limpiar sin salir
+            document.getElementById('reg-nom').value = "";
+            document.getElementById('reg-cod').value = "";
+            document.getElementById('reg-cant').value = "";
+            document.getElementById('reg-oc').value = "";
+            document.getElementById('img-pre').classList.add('hidden');
+        }
+
+        function fnIrInventario() {
+            fnMostrar('sec-inventario');
+            const l = document.getElementById('lista');
+            l.innerHTML = db.map(i => `<p><b>${i.n}</b> - Cant: ${i.q} (OC: ${i.oc})</p>`).join('');
+        }
+    </script>
+</body>
+</html>
